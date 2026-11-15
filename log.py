@@ -21,13 +21,28 @@ import minqlxtended
 import logging
 import os.path
 import datetime
+import socket
 import os
+import re
 
-from logging.handlers import RotatingFileHandler
+from logging.handlers import RotatingFileHandler, SysLogHandler
+
+OUTPUTS = ("file", "syslog")
+
+
+class _LiteralPlaceholders(dict):
+    """A format_map mapping that leaves unknown ``{placeholders}`` in place."""
+
+    def __missing__(self, key):
+        return "{" + key + "}"
+
 
 class log(minqlxtended.Plugin):
     _qlx_chatlogs = minqlxtended.setting("qlx_chatlogs", 10)
     _qlx_chatlogsSize = minqlxtended.setting("qlx_chatlogsSize", 3 * 10**6)  # 3 MB
+    _qlx_chatlogsOutput = minqlxtended.setting("qlx_chatlogsOutput", "file")
+    _qlx_chatlogsSyslogAddress = minqlxtended.setting("qlx_chatlogsSyslogAddress", "/dev/log")
+    _qlx_chatlogsSyslogTag = minqlxtended.setting("qlx_chatlogsSyslogTag", "quakelive-{ip}-{port}")
 
     def __init__(self):
         super().__init__()
@@ -42,6 +57,20 @@ class log(minqlxtended.Plugin):
             except Exception:
                 pass
 
+        output = self._qlx_chatlogsOutput.strip().lower()
+        if output not in OUTPUTS:
+            self.logger.warning(
+                f"qlx_chatlogsOutput is {self._qlx_chatlogsOutput!r}; it has to be one of {', '.join(OUTPUTS)}. Using 'file'.")
+            output = "file"
+
+        handler = self._syslog_handler() if output == "syslog" else None
+        if handler is None:
+            handler = self._file_handler()
+
+        self.chatlog.addHandler(minqlxtended.queued_handler(handler))
+        self.chatlog.info(f"{'=' * 29} Logger started @ {datetime.datetime.now()} {'=' * 29}")
+
+    def _file_handler(self) -> logging.Handler:
         file_dir = os.path.join(minqlxtended.get_cvar("fs_homepath"), "chatlogs")
         if not os.path.isdir(file_dir):
             os.makedirs(file_dir)
@@ -52,8 +81,52 @@ class log(minqlxtended.Plugin):
         file_fmt = logging.Formatter("[%(asctime)s] %(message)s", "%Y-%m-%d %H:%M:%S")
         file_handler = RotatingFileHandler(file_path, encoding="utf-8", maxBytes=maxlogsize, backupCount=maxlogs)
         file_handler.setFormatter(file_fmt)
-        self.chatlog.addHandler(minqlxtended.queued_handler(file_handler))
-        self.chatlog.info(f"{'=' * 29} Logger started @ {datetime.datetime.now()} {'=' * 29}")
+        return file_handler
+
+    def _syslog_handler(self) -> logging.Handler | None:
+        address = self._syslog_address()
+        try:
+            handler = SysLogHandler(address=address, facility=SysLogHandler.LOG_LOCAL0)
+        except OSError as e:
+            self.logger.warning(f"Could not open syslog at {address!r} ({e}); falling back to file output.")
+            return None
+
+        if handler.unixsocket and (handler.socket is None or handler.socket.fileno() < 0):
+            self.logger.warning(f"Could not open syslog socket {address!r}; falling back to file output.")
+            handler.close()
+            return None
+
+        handler.ident = self._syslog_tag() + ": "
+        handler.setFormatter(logging.Formatter("%(message)s"))  # syslog adds its own timestamp
+        return handler
+
+    def _syslog_address(self) -> str | tuple[str, int]:
+        raw = self._qlx_chatlogsSyslogAddress.strip()
+        host, sep, port = raw.rpartition(":")
+        if sep and host and port.isdigit():
+            return (host.strip("[]"), int(port))  # "[::1]:514" -> ("::1", 514)
+        return raw
+
+    def _syslog_tag(self) -> str:
+        values = _LiteralPlaceholders(
+            ip=self._local_ip(),
+            port=self.get_cvar("net_port") or "0",
+            hostname=socket.gethostname(),
+        )
+        tag = self._qlx_chatlogsSyslogTag.format_map(values)
+        return re.sub(r"[\s:\[\]]+", "-", tag).strip("-") or "quakelive"
+
+    def _local_ip(self) -> str:
+        net_ip = (self.get_cvar("net_ip") or "").strip()
+        if net_ip and net_ip not in ("0.0.0.0", "localhost"):
+            return net_ip
+
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.connect(("192.0.2.1", 9))  # only the route is resolved - official test IP
+                return s.getsockname()[0]
+        except OSError:
+            return "0.0.0.0"
 
     @minqlxtended.hook("player_connect", priority=minqlxtended.Priority.LOWEST)
     def handle_player_connect(self, player, is_bot):
