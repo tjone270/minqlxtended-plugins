@@ -119,6 +119,11 @@ like you would with any other QLDS CVAR.
   - `qlx_chatlogsSize`: The maximum size of a log in bytes before it starts with a new one.
     - Default: `3000000` (3 MB)
 - **maptools**: Adds `!mapinfo [map]` to show a map's gametypes and title, `!factories [map]` to list the factories it declares, and `!spawnvis` (permission level 5) to drop a temporary marker on every spawn point. No CVARs.
+- **match_demos**: Gives every player a demo of each match from the countdown on, cut from their server-side demo, with a snapshot index in `index/`. Needs `sv_demoRecord 1` and a minqlxtended with `flush_demo`. Raw captures are deleted once their matches are published, and kept if anything went wrong, if `record_demo` started them, or if they were open when the plugin loaded. Quitting mid-cut or unloading mid-match loses that match, but its captures stay. Plugins that hook `match_demo_started` or `match_demos_finalized` must load after **match_demos**.
+  - `qlx_matchDemosJoinLead`: How many seconds before a mid-match join that player's demo starts.
+    - Default: `15`
+  - `qlx_matchDemosKeepCaptures`: A boolean determining whether raw captures are kept once their matches are published.
+    - Default: `0`
 - **motd**: Adds commands to set a message of the day.
   - `qlx_motdSound`: The path to a sounds that is played when players connect and have the MOTD printed to them.
     - Default: `sound/vo/crash_new/37b_07_alt.wav`
