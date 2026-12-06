@@ -1440,7 +1440,7 @@ class showcase(minqlxtended.Plugin):
 
         return [
             f"{HEADING}Scheduling, and the one rule that will crash your server.^7",
-            "^7Only start_demo, stop_demo, demo_status and reliable_status check the calling thread. The views do not: an off-thread read is an unsynchronised race, and during a game module reload it is a segfault.",
+            "^7The demo calls, reliable_status and the world calls (fire_missile, temp_entity, trace, damage, radius_damage, teleport) check the calling thread and raise. The views do not: an off-thread read is an unsynchronised race, and during a game module reload it is a segfault.",
             "^7So: @minqlxtended.thread for the I/O, @minqlxtended.next_frame for the part that touches the engine. A worker is being asked for a verdict now.",
             f"{VALUE}next_frame_tasks^7 {len(minqlxtended.next_frame_tasks)}/{minqlxtended.NEXT_FRAME_TASKS_MAX} queued; the oldest is dropped on overflow.",
             f"{VALUE}frame_tasks^7 {len(minqlxtended.frame_tasks.queue)} scheduled. This plugin is holding {len(self._timers)} TimerHandle(s).",
