@@ -66,9 +66,14 @@ like you would with any other QLDS CVAR.
   - `qlx_glasshouse`: Kicks the caller of a failed `kick`, `clientkick` or `tempban` vote. Permission level 1 and above are exempt.
     - Default: `1`
 - **dictionary**: Adds `!define <term>` to look up Urban Dictionary definitions in-game.
-- **docs**: Adds `!gendocs [excluded_plugins]` to write a command list of the loaded plugins into `fs_basepath`, grouped by permission level.
-  - `qlx_docsFormat`: The output format: `markdown` for a wiki page, or `twig` or `jinja` for HTML with template conditionals that hide the commands a visitor cannot run.
+- **docs**: Adds `!gendocs [excluded_plugins]` to write a command list of the loaded plugins into `fs_basepath`, grouped by permission level, or to publish it to Redis as JSON.
+  - `qlx_docsFormat`: The output format, one of: `markdown` for a wiki page; `twig` or `jinja` for an HTML page to include in a website template; or `redis` to store the list as JSON in the database instead of writing a file.
     - Default: `markdown`
+  - `qlx_docsLevelVariable`: For `twig` and `jinja` only. The name of a template variable holding the user's permission level, such as `user.level`. When set, each permission level above 0 is wrapped in `{% if <variable> >= <level> %}`, so a user only sees the commands they can run. When empty, the page lists every command with no template code.
+    - Default: empty
+  - With `redis`, the list is one JSON string under the key `minqlx:docs:commands:<net_port>` (no expiry, overwritten each time). It is published by `!gendocs`, a few seconds after the server has loaded its plugins, and again after a plugin is loaded, unloaded or reloaded. Plugins excluded in the last `!gendocs` stay excluded until the server restarts or `docs` is reloaded.
+    - Top level: `generated_at` (Unix seconds, UTC), `minqlxtended_version`, `command_prefix`, `net_port` (number) and `commands`, sorted by permission, then plugin, then name.
+    - Each command: `name` and `aliases` (without the prefix), `plugin`, `permission` (the effective level, honouring `qlx_perm_<name>`), `prefix` (whether it needs the command prefix), and `usage` and `description` (the raw usage string and handler docstring, trimmed, `null` when absent). These last two are **not** HTML-escaped; escape them when rendering.
 - **essentials**: Adds commands for the regular QLDS commands and some more. Adds functionality to restrict teamsize voting and to pass votes before it fails if the majority votes yes.
   - `qlx_votepass`: A boolean deciding whether or not it should automatically pass votes before they fail if the majority voted yes.
     - Default: `1`

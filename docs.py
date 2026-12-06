@@ -18,10 +18,13 @@
 # along with minqlxtended. If not, see <http://www.gnu.org/licenses/>.
 
 import minqlxtended
+import json
+import re
 import os.path
-from os import linesep
+import time
 from datetime import datetime
 from html import escape
+from os import linesep
 
 FORMATS = {
     "markdown": "command_list.md",
@@ -29,10 +32,16 @@ FORMATS = {
     "jinja": "command_list.jinja",
 }
 
-TEMPLATE_FLAVOURS = {
-    "twig": {"macros": "macros.tmpl", "badge": "permissionBadge", "level": "permissionLevel"},
-    "jinja": {"macros": "macros.html", "badge": "permission_badge", "level": "permission_level"},
-}
+# Twig and Jinja share the {% if %} syntax, so both get the same HTML; only the file name differs.
+TEMPLATE_FORMATS = ("twig", "jinja")
+
+# A template variable name such as "level" or "user.level"; nothing else is put into the template.
+TEMPLATE_VARIABLE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$")
+
+REDIS_FORMAT = "redis"
+REDIS_KEY = "minqlx:docs:commands:{}"
+
+REFRESH_INTERVAL = 5
 
 MARKDOWN_PREAMBLE = (
     "### Commands\n"
@@ -44,23 +53,72 @@ MARKDOWN_PREAMBLE = (
 
 class docs(minqlxtended.Plugin):
     _qlx_docsFormat = minqlxtended.setting("qlx_docsFormat", "markdown")
+    _qlx_docsLevelVariable = minqlxtended.setting("qlx_docsLevelVariable", "")
+
+    def __init__(self):
+        super().__init__()
+
+        self._excluded = []  # The exclusions of the last !gendocs, kept for automatic publishes.
+        self._published = None  # What the key was last written from, to spot a change.
+        self._stale = False  # Set when a plugin goes away, to force the next publish.
+
+        self.add_hook("unload", self.handle_unload)
+        self.repeat(REFRESH_INTERVAL, self.refresh)
+
+    def handle_unload(self, plugin):
+        # The plugin's commands are still registered at this point, so leave it to the timer.
+        self._stale = True
+
+    def refresh(self):
+        """Publish to the database if that is the format and the list has changed."""
+        try:
+            if self._qlx_docsFormat.lower() != REDIS_FORMAT:
+                self._published = None  # Publish straight away if it is switched back on.
+                self._stale = False
+                return
+
+            document = self.build_document(self._excluded)
+            signature = (sorted(self.plugins), document["commands"], document["command_prefix"])
+            if not self._stale and signature == self._published:
+                return
+
+            if self.publish(document) is not None:
+                self._published = signature
+                self._stale = False
+        except Exception:
+            self.logger.exception("Could not refresh the published command list.")
 
     @minqlxtended.command("gendocs", permission=5, usage="[excluded_plugins]")
     def cmd_gendocs(self, player, msg, channel):
-        """Generate a command list based on currently loaded plugins, as Markdown, Twig or Jinja."""
+        """Generate a command list based on currently loaded plugins, as Markdown, Twig or Jinja, or publish it to Redis."""
         wanted = self._qlx_docsFormat.lower()
-        filename = FORMATS.get(wanted)
-        if filename is None:
-            channel.reply(f"^1qlx_docsFormat^7 is ^3{self._qlx_docsFormat}^7; it has to be one of ^6{', '.join(sorted(FORMATS))}^7.")
+        excluded = [name.lower() for name in msg[1:]] if len(msg) > 1 else []
+
+        if wanted == REDIS_FORMAT:
+            self._excluded = excluded
+            self._published = None  # Let the timer take its bearings from this publish.
+            key = self.publish(self.build_document(excluded))
+            if key is None:
+                channel.reply("^1The command list could not be published to Redis^7; see the server log.")
+            else:
+                channel.reply(f"^7Command list published to Redis key ^6{key}^7!")
             return
 
-        excluded = [name.lower() for name in msg[1:]] if len(msg) > 1 else []
+        filename = FORMATS.get(wanted)
+        if filename is None:
+            valid = ", ".join(sorted([*FORMATS, REDIS_FORMAT]))
+            channel.reply(f"^1qlx_docsFormat^7 is ^3{self._qlx_docsFormat}^7; it has to be one of ^6{valid}^7.")
+            return
+
         prefix = self.get_cvar("qlx_commandPrefix")
         commands = self.collect_commands(excluded)
 
-        flavour = TEMPLATE_FLAVOURS.get(wanted)
-        if flavour:
-            out = self.render_template(commands, prefix, flavour)
+        if wanted in TEMPLATE_FORMATS:
+            variable = self._qlx_docsLevelVariable.strip()
+            if variable and not TEMPLATE_VARIABLE.match(variable):
+                channel.reply(f"^1qlx_docsLevelVariable^7 is ^3{variable}^7; it has to be a template variable name such as ^6user.level^7.")
+                return
+            out = self.render_template(commands, prefix, variable)
         else:
             out = self.render_markdown(commands, prefix)
 
@@ -85,46 +143,82 @@ class docs(minqlxtended.Plugin):
 
         return commands
 
+    def build_document(self, excluded):
+        """The command list as the JSON-serialisable document the ``redis`` format stores."""
+        entries = []
+        for permission, cmds in self.collect_commands(excluded).items():
+            for cmd in cmds:
+                usage = cmd.usage.strip() if cmd.usage else None
+                description = cmd.handler.__doc__.strip() if cmd.handler.__doc__ else None
+                entries.append(
+                    {
+                        "name": cmd.name,
+                        "aliases": list(cmd.aliases),
+                        "plugin": cmd.plugin.__class__.__name__,
+                        "permission": permission,
+                        "prefix": bool(cmd.prefix),
+                        "usage": usage or None,
+                        "description": description or None,
+                    }
+                )
+
+        entries.sort(key=lambda entry: (entry["permission"], entry["plugin"], entry["name"]))
+        return {
+            "generated_at": int(time.time()),
+            "minqlxtended_version": minqlxtended.__version__,
+            "command_prefix": self.get_cvar("qlx_commandPrefix"),
+            "net_port": self.get_cvar("net_port", int),
+            "commands": entries,
+        }
+
+    def publish(self, document):
+        """Store *document* in the database. Returns the key, or None if the write failed."""
+        try:
+            key = REDIS_KEY.format(document["net_port"])
+            self.db.set(key, json.dumps(document))
+            return key
+        except Exception:
+            self.logger.exception("Could not publish the command list to the database.")
+            return None
+
     def command_name(self, cmd, prefix):
         """The command as a player types it, and its aliases the same way."""
         name = prefix + cmd.name if cmd.prefix else cmd.name
         aliases = [prefix + alias if cmd.prefix else alias for alias in cmd.aliases]
         return name, aliases
 
-    def render_template(self, commands, prefix, flavour):
-        """HTML with template conditionals, so a visitor only sees the commands they can run."""
-        macros, badge, level = flavour["macros"], flavour["badge"], flavour["level"]
-        out = f'{{% from "{macros}" import {badge} %}}\n'
-        out += f"<p><small><em>Last updated:</em> {datetime.now().replace(microsecond=0)}</small></p>\n"
+    def render_template(self, commands, prefix, variable):
+        """Plain HTML. With *variable* set, each permission level above 0 is wrapped in
+        {% if <variable> >= <level> %}, so a visitor only sees the commands they can run."""
+        out = f"<p><small><em>Last updated:</em> {datetime.now().replace(microsecond=0)}</small></p>\n"
         for perm in sorted(commands):
-            if perm:
-                out += f"{{% if {level} >= {perm} %}}\n"
+            conditional = bool(variable) and perm > 0
+            if conditional:
+                out += f"{{% if {variable} >= {perm} %}}\n"
 
-            out += f"<h3>Permission level <strong>{perm}</strong>: {{{{ {badge}({perm}) }}}}</h3>\n"
+            out += f"<h3>Permission level <strong>{perm}</strong></h3>\n"
             out += "<ul>\n"
             for cmd in sorted(commands[perm], key=lambda x: x.plugin.__class__.__name__):
                 name, aliases = self.command_name(cmd, prefix)
                 out += "  <li>\n"
-                out += f"    <code>{name}</code>"
+                out += f"    <code>{escape(name)}</code>"
                 if aliases:
-                    out += " (alternatively " + ", ".join(f"<code>{alias}</code>" for alias in aliases) + ")"
-                out += f" from plug-in <em>{cmd.plugin.__class__.__name__}</em>.\n"
+                    out += " (alternatively " + ", ".join(f"<code>{escape(alias)}</code>" for alias in aliases) + ")"
+                out += f" from plug-in <em>{escape(cmd.plugin.__class__.__name__)}</em>.\n"
 
-                # Docstring.
                 if cmd.handler.__doc__:
-                    out += f'    <p class="font-monospace">{escape(cmd.handler.__doc__.strip()).replace(linesep, "<br>")}</p>\n'
+                    out += f"    <p>{escape(cmd.handler.__doc__.strip()).replace(linesep, '<br>')}</p>\n"
 
-                # Usage
                 if cmd.usage:
-                    out += f"    <p><em>Usage</em>: <code>{name} {escape(cmd.usage.strip())}</code></p>\n"
+                    out += f"    <p><em>Usage</em>: <code>{escape(name)} {escape(cmd.usage.strip())}</code></p>\n"
 
                 out += "  </li>\n"
             out += "</ul>\n"
 
-            if perm:
+            if conditional:
                 out += "{% endif %}\n"
 
-        out += f'<em>Automatically generated by <a href="https://github.com/tjone270/minqlxtended">minqlxtended {minqlxtended.__version__} (with plug-ins {minqlxtended.plugins_version()}.)</a></em>'
+        out += f'<p><em>Automatically generated by <a href="https://github.com/tjone270/minqlxtended">minqlxtended {minqlxtended.__version__} (with plug-ins {minqlxtended.plugins_version()})</a>.</em></p>\n'
         return out
 
     def render_markdown(self, commands, prefix):
