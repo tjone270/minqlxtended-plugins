@@ -479,7 +479,7 @@ class queue(minqlxtended.Plugin):
     def cmd_teamsize(self, playing, msg, channel):
         self.pushFromQueue(0.5)
 
-    @minqlxtended.hook("console_print")
-    def handle_console_print(self, text):
-        if "team is now unlocked" in text:
+    @minqlxtended.hook("team_lock")
+    def handle_team_lock(self, team, locked):
+        if not locked:
             self.pushFromQueue(0.5)
