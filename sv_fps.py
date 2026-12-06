@@ -19,52 +19,74 @@
 import minqlxtended
 
 STD_SVFPS = 40
-MAX_SVFPS = STD_SVFPS * 5
+RATES = (40, 50, 100, 125, 200, 250, 500, 1000)
+MAX_SVFPS = 250
+DELTA_FRAMES = 29
 
 class sv_fps(minqlxtended.Plugin):
     _qlx_svfps = minqlxtended.setting("qlx_svfps", STD_SVFPS)
+    _qlx_svfpsMax = minqlxtended.setting("qlx_svfpsMax", MAX_SVFPS)
 
     def __init__(self):
         super().__init__()
-        self.set_initial_fps(self._qlx_svfps)
+        self.apply_setting()
 
-    @minqlxtended.command(("sv_fps", "svfps"), permission=5, usage="<integer>")
+    @minqlxtended.hook("new_game")
+    def handle_new_game(self):
+        self.apply_setting()
+
+    @minqlxtended.command(("sv_fps", "svfps"), permission=5, usage="[rate]")
     def cmd_svfps(self, player, msg, channel):
         if len(msg) < 2:
-            return minqlxtended.Return.USAGE
+            channel.reply(self.describe())
+            return
 
         try:
-            sv_fps = int(msg[1])
+            rate = int(msg[1])
         except ValueError:
-            channel.reply(f"You must specify a positive integer greater than or equal to {STD_SVFPS}.")
+            rate = None
+
+        if rate not in self.rates():
+            channel.reply(f"sv_fps must be one of {self.rate_list()}.")
             return minqlxtended.Return.STOP
 
-        if (self.check_value(sv_fps, channel)):
-            minqlxtended.set_cvar("sv_fps", str(sv_fps), force=True)
-            channel.reply(f"sv_fps is now set to {sv_fps}.")
+        self._qlx_svfps = rate
+        minqlxtended.set_cvar("sv_fps", str(rate), force=True)
+        channel.reply(self.describe())
 
-    @minqlxtended.delay(5)
-    def set_initial_fps(self, cvarval):
-        if (cvarval != STD_SVFPS):
-            if (self.check_value(cvarval, minqlxtended.CHAT_CHANNEL)):
-                minqlxtended.set_cvar("sv_fps", str(cvarval), force=True)
+    def apply_setting(self):
+        value = self.get_cvar("qlx_svfps", str, str(STD_SVFPS))
+        rate = int(value) if value.isdigit() else None
+        if rate not in self.rates():
+            self.logger.warning("qlx_svfps is %s. sv_fps must be one of %s, so it stays at %d.",
+                                value, self.rate_list(), self.current())
+            return
+
+        if rate != self.current():
+            minqlxtended.set_cvar("sv_fps", str(rate), force=True)
+
+    def rates(self):
+        return [rate for rate in RATES if rate <= self._qlx_svfpsMax]
+
+    def rate_list(self):
+        return ", ".join(str(rate) for rate in self.rates())
+
+    def current(self):
+        return self.get_cvar("sv_fps", int, STD_SVFPS)
+
+    def describe(self):
+        rate = self.current()
+        frame = 1000 // rate
+        text = f"sv_fps is {rate}: {frame} ms frames, {1000 / frame:g} a second."
+        if rate > STD_SVFPS:
+            text += f" Players answering later than {DELTA_FRAMES * frame} ms get every snapshot in full."
+
+        history = self.get_cvar("g_lagHaxHistory", int, 4)
+        rewind = self.get_cvar("g_lagHaxMs", int, 80)
+        if history * frame < rewind:
+            text += f" Antilag reaches back {(history - 1) * frame} of {rewind} ms"
+            if self.get_cvar("qlx_lagHaxAuto", bool, True):
+                text += " until the next map."
             else:
-                self.msg("Will not set sv_fps to value of qlx_svfps as the latter contains an incompatible value.")
-        else:
-            pass
-
-    def check_value(self, sv_fps, channel):
-        ret = True
-        if (sv_fps < 0):
-            channel.reply("The integer specified must be positive.")
-            ret = False
-        if (sv_fps < STD_SVFPS):
-            channel.reply(f"The integer specified must not be less than the preset sv_fps value ({STD_SVFPS})")
-            ret = False
-        if (sv_fps > MAX_SVFPS):
-            channel.reply(f"The integer specified must not be greater than {MAX_SVFPS}.")
-            ret = False
-        if ((sv_fps % STD_SVFPS) != 0):
-            channel.reply(f"The integer specified must be divisible by {STD_SVFPS}. ({STD_SVFPS*2}, {STD_SVFPS*3}, {STD_SVFPS*4}, {STD_SVFPS*5})")
-            ret = False
-        return ret
+                text += f". g_lagHaxHistory {-(-rewind // frame) + 1} would cover it."
+        return text
