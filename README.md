@@ -4,7 +4,7 @@ The Python dependencies are included in requirements.txt. Make sure you run `pyt
 
 This repository contains original plugins from the [minqlx-plugins](https://github.com/MinoMino/minqlx-plugins) repository which have been improved or further documented.
 
-**These need minqlxtended v1.0.0 or later, and won't run on minqlx.** If you're porting a plugin of your own, see [the upgrade guide](https://github.com/tjone270/minqlxtended/blob/master/docs/upgrading.md).
+**These need minqlxtended v1.0.0 or later, and won't run on minqlx.**
 
 ## CVAR Reference
 This is a list of plugins and their CVARs. Set the CVARs by passing them as a command line argument or using `server.cfg`
@@ -13,6 +13,13 @@ like you would with any other QLDS CVAR.
 - **aliases**: Adds `!alias <id>` to look up the other names a player has used, matched on the IP addresses recorded against their Steam ID. Also adds `!clearaliases` (owner only) to wipe every stored alias.
   - `qlx_aliasLimitOutputLines`: The maximum number of alias lines to print before the remainder of the output is truncated.
     - Default: `15`
+- **anomalies**: Acts on clients doing what the stock game can't. minqlxtended raises `input_anomaly` when a client goes over the frame rate, clock speed, field of view or stall count set by its `qlx_maxClientFps`, `qlx_maxClientTimeRatio`, `qlx_maxClientFov` and `qlx_maxClientStalls`. A client running over the stock frame rate shows each item pickup twice, so its `cg_predictItems` is held at `0` while it does (`qlx_inputFixPickups`, default `1`) and put back afterwards. Adds `!input <id>` (level 3), which shows what a player's client is sending and the last time it went over a limit, and `!watch <id>` (level 4), which records a player's demo with every command, shot and hit, for review.
+  - `qlx_inputAnomalyAction`: What happens when a client goes over a limit. `off` does nothing. `log` writes it to the server log and to the player's history in the database. `warn`, `kick` and `ban` do the same and tell admins of level 3 and above, then `warn` tells the player, `kick` kicks them, and `ban` bans them in the form the **ban** plugin reads.
+    - Default: `off`
+  - `qlx_inputAnomalyBanDays`: How many days `ban` bans for.
+    - Default: `7`
+  - `qlx_inputAnomalyRecord`: Records the player's demo with every command and its results once an anomaly is logged.
+    - Default: `1`
 - **balance**: Adds commands and CVARs to help balance teams in team games using ratings provided by third-party services (like [QLStats](https://qlstats.net)).
   - `qlx_balanceAuto`: A boolean determining whether or not we should automatically try to balance teams if a shuffle vote passes.
     - Default: `1`
@@ -57,14 +64,12 @@ like you would with any other QLDS CVAR.
 - **custom_votes**: Adds a large set of `/cv` call-votes. See `!listcv` in-game for the full list.
   - `qlx_disablePlayerRemoval`: Prevents non-privileged players from using `/cv kick` or `/cv tempban`.
     - Default: `0`
-  - `qlx_disableCvarVoting`: Prevents anyone from calling a `/cv cvar` vote.
-    - Default: `1`
   - `qlx_disableServerRebootVote`: Prevents `/cv reboot`.
     - Default: `0`
-  - `qlx_cvarVotePermissionRequired`: The permission level required to call a CVAR vote.
-    - Default: `4`
   - `qlx_glasshouse`: Kicks the caller of a failed `kick`, `clientkick` or `tempban` vote. Permission level 1 and above are exempt.
     - Default: `1`
+  - `qlx_forceconnectHost`: The host name or IP address that `!forceconnect`, `!forceconnect_all` and `/cv servershift` send players to. While it's empty, all three refuse.
+    - Default: empty
 - **dictionary**: Adds `!define <term>` to look up Urban Dictionary definitions in-game.
 - **docs**: Adds `!gendocs [excluded_plugins]` to write a command list of the loaded plugins into `fs_basepath`, grouped by permission level, or to publish it to Redis as JSON.
   - `qlx_docsFormat`: The output format, one of: `markdown` for a wiki page; `twig` or `jinja` for an HTML page to include in a website template; or `redis` to store the list as JSON in the database instead of writing a file.
@@ -148,6 +153,15 @@ like you would with any other QLDS CVAR.
     - Default: `^3AFK`
 - **raw**: Adds commands to interact with the Python interpreter directly. Useful for debugging.
 - **scores**: Puts the calling player's own score, K/D, damage and ping in the scoreboard title when they press TAB. Only that player sees it, and it stays until they press TAB again or the map changes. No CVARs.
+- **showcase**: A tour of the minqlxtended API that you watch from inside the game. `!showcase` (level 5) lists the acts and `!showcase <act>` runs one: item rings and text written in items, rockets flown in formation, a scripted plasma turret, linked teleporter gates, a private replay of your last ten seconds, a map whose weapons are swapped as it loads, hit numbers, a speedometer and more. `!showcase api <topic>` has reference pages and `!showcase selftest` tries the read-only calls. Every act ends by itself and `!showcase stop` undoes them all. Written to be copied from.
+  - `qlx_showcaseSeconds`: How long an act runs when you don't give it a time.
+    - Default: `20`
+  - `qlx_showcaseCount`: How many items or rockets an act spawns when you don't give it a count.
+    - Default: `12`
+  - `qlx_showcaseMarkerItem`: The item the acts build things out of.
+    - Default: `item_health_small`
+  - `qlx_showcasePreload`: Adds the items `orbit` uses to each map's item list, so clients have their models loaded. Takes effect at the next map load.
+    - Default: `1`
 - **silence**: Adds commands to mute a player for an extended period of time. This persists across player reconnections, as opposed to the default mute behavior of `qzeroded`. Silencing a player has additional effects, such as preventing name changes and vote calling.
 - **solorace**: A plugin that starts the game and keeps it running on a race server without requiring a minimum of two players, like you usually do with race.
 - **stats**: Reports per-round damage statistics, announcing the player who dealt the most damage at the end of each round.
