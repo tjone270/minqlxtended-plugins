@@ -64,7 +64,7 @@ class essentials(minqlxtended.Plugin):
     def handle_player_connect(self, player, is_bot):
         clean_name = player.clean_name
         self.run_in_thread(self.update_player, player.steam_id, player.name, player.ip,
-                           then=lambda is_new: self.welcome_new_player(clean_name, is_new))
+                           then=lambda is_new: self.welcome_new_player(clean_name, is_new and not is_bot))
 
     @minqlxtended.hook("player_disconnect")
     def handle_player_disconnect(self, player, reason):
