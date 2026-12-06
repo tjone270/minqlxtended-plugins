@@ -134,6 +134,9 @@ like you would with any other QLDS CVAR.
     - Default: `15`
   - `qlx_matchDemosKeepCaptures`: A boolean determining whether raw captures are kept once their matches are published.
     - Default: `0`
+- **modelfix**: Fixes the "Sarge bug" in Duel, where a player put into the game from spectating sees the opponent they were following with that player's own model, usually Sarge, where the forced enemy model belongs. A second after the switch the server sends the client its own player configstring again, which makes it choose every model afresh.
+  - `qlx_modelFix`: A boolean determining whether the fix is applied.
+    - Default: `1`
 - **motd**: Adds commands to set a message of the day.
   - `qlx_motdSound`: The path to a sounds that is played when players connect and have the MOTD printed to them.
     - Default: `sound/vo/crash_new/37b_07_alt.wav`
