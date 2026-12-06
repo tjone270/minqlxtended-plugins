@@ -21,10 +21,9 @@
 """
 The following cvars are used on this plugin:
     qlx_disablePlayerRemoval: Prevents non-privileged players from using '/cv kick' or '/cv tempban'. Default: 0
-    qlx_disableCvarVoting: Prevents anyone from calling a CVAR vote. Default: 1
     qlx_disableServerRebootVote: Prevents anyone from calling a server reboot vote. Default: 0
-    qlx_cvarVotePermissionRequired: Required permission level to call a CVAR vote. Default: 4
     qlx_glasshouse: Kicks the caller of a failed kick/clientkick/tempban vote; permission level 1+ exempt. Default: 1
+    qlx_forceconnectHost: Where !forceconnect, !forceconnect_all and the servershift vote send players. Empty turns them off. Default: empty
 """
 
 import minqlxtended
@@ -34,28 +33,13 @@ from time import time
 
 ENGINE_VOTE_EXECUTION_DELAY = 3  # seconds
 
-_RE_CVAR_VOTE = re.compile(r"^(?P<name>[A-Za-z0-9_]{1,64}) +(?P<value>[^;\"\\\n\r]{1,128})$")
-
-_BLOCKED_CVAR_PREFIXES = ("qlx_perm_", "qlx_ccmd_perm_", "rcon")
-_BLOCKED_CVARS = frozenset((
-    "qlx_owner",
-    "qlx_cvarvotepermissionrequired",
-    "qlx_disablecvarvoting",
-    "qlx_disableplayerremoval",
-    "qlx_disableserverrebootvote",
-    "fs_game",
-    "g_password",
-    "sv_privatepassword",
-    "sv_privateclientpassword",
-    "sv_pure",
-))
+_RE_FORCECONNECT_HOST = re.compile(r"^[A-Za-z0-9.-]{1,253}$")
 
 class custom_votes(minqlxtended.Plugin):
     _qlx_disablePlayerRemoval = minqlxtended.setting("qlx_disablePlayerRemoval", False)
-    _qlx_disableCvarVoting = minqlxtended.setting("qlx_disableCvarVoting", True)
     _qlx_disableServerRebootVote = minqlxtended.setting("qlx_disableServerRebootVote", False)
-    _qlx_cvarVotePermissionRequired = minqlxtended.setting("qlx_cvarVotePermissionRequired", 4)
     _qlx_glasshouse = minqlxtended.setting("qlx_glasshouse", True)
+    _qlx_forceconnectHost = minqlxtended.setting("qlx_forceconnectHost", "")
 
     _UNLISTED_VOTES = ("crouchslide", "mute")
 
@@ -71,13 +55,9 @@ class custom_votes(minqlxtended.Plugin):
     def cmd_listcv(self, player, msg, channel):
         """Lists the available custom call-votes available on this server."""
         votes = minqlxtended.CUSTOM_VOTES.votes
-        hidden = set(self._UNLISTED_VOTES)
-        if self._qlx_disableCvarVoting:
-            hidden.add("cvar")
-
         entries = []
         for name in sorted(votes):
-            if name in hidden:
+            if name in self._UNLISTED_VOTES:
                 continue
             _plugin, usage, description = votes[name]
             invocation = f"/cv {name} {usage}".rstrip()
@@ -141,7 +121,12 @@ class custom_votes(minqlxtended.Plugin):
 
         quit_now()
 
-    def _forceconnect(self, client_id, server_port):
+    def _forceconnect_host(self):
+        """The host in qlx_forceconnectHost, or None if it is empty or not a host name or IPv4 address."""
+        host = self._qlx_forceconnectHost.strip()
+        return host if _RE_FORCECONNECT_HOST.match(host) else None
+
+    def _forceconnect(self, client_id, host, server_port):
         """Point one client at another server by overriding activeAction in its view of
         CS_SYSTEMINFO.
 
@@ -150,7 +135,7 @@ class custom_votes(minqlxtended.Plugin):
         """
         return self.send_player_configstring(
             client_id, minqlxtended.CS_SYSTEMINFO,
-            {"activeAction": f"connect thepurgery.com:{server_port};clearcvar activeAction"})
+            {"activeAction": f"connect {host}:{server_port};clearcvar activeAction"})
 
     @minqlxtended.command("forceconnect", permission=5, usage="<player_id> <server_port>")
     def cmd_forceconnect(self, player, msg, channel):
@@ -176,7 +161,12 @@ class custom_votes(minqlxtended.Plugin):
             channel.reply("Invalid client ID.")
             return minqlxtended.Return.STOP_ALL
 
-        self._forceconnect(target_player.id, server_port)
+        host = self._forceconnect_host()
+        if host is None:
+            channel.reply("Set ^6qlx_forceconnectHost^7 to this host's name or IP address first.")
+            return minqlxtended.Return.STOP_ALL
+
+        self._forceconnect(target_player.id, host, server_port)
 
     @minqlxtended.command("forceconnect_all", permission=5, usage="<server_port>")
     def cmd_forceconnect_all(self, player, msg, channel):
@@ -188,18 +178,23 @@ class custom_votes(minqlxtended.Plugin):
         except ValueError:
             return minqlxtended.Return.USAGE
 
-        self._forceconnect_all(server_port)
+        host = self._forceconnect_host()
+        if host is None:
+            channel.reply("Set ^6qlx_forceconnectHost^7 to this host's name or IP address first.")
+            return minqlxtended.Return.STOP_ALL
 
-    def _forceconnect_all(self, server_port):
+        self._forceconnect_all(host, server_port)
+
+    def _forceconnect_all(self, host, server_port):
         for i, p in enumerate(self.players()):
             if p.is_bot or not p.valid:
                 continue
-            self._forceconnect_later((i + 1) * 0.5, p.id, server_port)
+            self._forceconnect_later((i + 1) * 0.5, p.id, host, server_port)
 
-    def _forceconnect_later(self, offset, client_id, server_port):
+    def _forceconnect_later(self, offset, client_id, host, server_port):
         @minqlxtended.delay(offset)
         def send():
-            self._forceconnect(client_id, server_port)
+            self._forceconnect(client_id, host, server_port)
 
         send()
 
@@ -547,33 +542,6 @@ class custom_votes(minqlxtended.Plugin):
 
         return self._toggle_vote("g_runes", "runes", map_restart=True)
 
-    @minqlxtended.vote("cvar", usage="<cvar> <value>", description="Change the cvar specified.")
-    def vote_cvar(self, caller, args):
-        if self._qlx_disableCvarVoting:
-            caller.tell("Voting to change server CVARs is disabled on this server.")
-            return None
-
-        raw_args = args.strip()
-        match = _RE_CVAR_VOTE.match(raw_args)
-        if match is None:
-            caller.tell("^2/cv cvar <variable> <value>^7 is the usage for this callvote command.")
-            caller.tell("The value cannot contain ^6; \" \\^7 or newlines.")
-            return None
-
-        name = match.group("name")
-        lowered = name.lower()
-        if lowered in _BLOCKED_CVARS or lowered.startswith(_BLOCKED_CVAR_PREFIXES):
-            caller.tell(f"^6{name}^7 cannot be changed by a vote on this server.")
-            return None
-
-        required = self._qlx_cvarVotePermissionRequired
-        if not self.db.has_permission(caller, required):
-            caller.tell(f"^1Insufficient privileges to change a server cvar.^7 Permission Level required: ^6{required}^7.")
-            return None
-
-        return minqlxtended.CustomVote(f"Server CVAR change: {raw_args}^3",
-                                       f'set {name} "{match.group("value")}"')
-
     @minqlxtended.vote("reboot", description="Restarts the Quake server (takes 5 seconds).")
     def vote_reboot(self, caller, args):
         if self._qlx_disableServerRebootVote:
@@ -605,8 +573,13 @@ class custom_votes(minqlxtended.Plugin):
             caller.tell("Voting to server shift to the same server is not permitted.")
             return None
 
+        host = self._forceconnect_host()
+        if host is None:
+            caller.tell("Server shifting isn't set up on this server.")
+            return None
+
         return minqlxtended.CustomVote(f"shift to server number #{server_id}",
-                                       lambda: self._forceconnect_all(server_port))
+                                       lambda: self._forceconnect_all(host, server_port))
 
     @minqlxtended.vote("grapple", description="Enable/disable the grappling hook.")
     def vote_grapple(self, caller, args):
@@ -678,7 +651,7 @@ class custom_votes(minqlxtended.Plugin):
             self.msg(f"^6{name}^7 left before the vote passed; nobody was tempbanned.")
             return
 
-        minqlxtended.console_command(f"tempban {target_player.id}")
+        target_player.tempban()
 
     def _execute_spec(self, steam_id, name):
         target_player = self._player_by_steam_id(steam_id)
@@ -686,7 +659,7 @@ class custom_votes(minqlxtended.Plugin):
             self.msg(f"^6{name}^7 left before the vote passed; nobody was moved.")
             return
 
-        minqlxtended.console_command(f"put {target_player.id} spec")
+        target_player.put("spectator")
 
     def _set_plugin_loaded(self, plugin_name, loaded):
         try:
