@@ -227,7 +227,9 @@ class showcase(minqlxtended.Plugin):
     def cmd_showcase_teams(self, player, msg, channel):
         """Shows how the teams are split, and what the team-lock flags say."""
         teams = self.teams()
-        locked = ", ".join(minqlxtended.Game.locked_teams) or "none"
+        game = self.game
+        locked = ", ".join(game.locked_teams) if game is not None else ""
+        locked = locked or "none"
         channel.reply(f"^1RED {len(teams['red'])} ^7| ^4BLUE {len(teams['blue'])} ^7| SPEC {len(teams['spectator'])} ^7| locked: {VALUE}{locked}")
 
     # CUSTOM VOTES
@@ -1097,6 +1099,37 @@ class showcase(minqlxtended.Plugin):
                          f"offset {offset} deg, turn {row.turn:.2f} deg, fastest step {row.step_max:.0f} deg/s")
         self.reply_lines(player, lines)
 
+    @act("smooth", "What qlx_smoothClients does, with the per-client command counts it works from.")
+    def act_smooth(self, player, args, channel):
+        state = "on" if self.get_cvar("qlx_smoothClients", bool) else "off"
+        self.reply_lines(player, [
+            f"{HEADING}qlx_smoothClients^7 is {VALUE}{state}^7. Above 40 fps a server frame often runs none of a "
+            f"client's commands, or two, so everyone else sees that player stand still and then jump.",
+            "With it on, their positions are evened out between snapshots. cmd0, cmd1 and cmd2+ below are the share "
+            "of server frames that ran none, one, or more of each client's commands.",
+        ])
+        with minqlxtended.redirect_print(channel):
+            minqlxtended.console_command("qlx_fps")
+
+    @act("client", "Commands the server can hand your own client: the broadcast chat line and a screenshot.", "[shot]")
+    def act_client(self, player, args, channel):
+        if not self._is_ingame(player, channel):
+            return
+
+        if args and args[0].lower() == "shot":
+            player.client_screenshot("showcase")
+            channel.reply(f"{GOOD}player.client_screenshot(\"showcase\")^7 asked your client for a JPEG in its "
+                          f"screenshots folder.")
+            return
+
+        player.bchat("player.bchat(text, seconds) puts a line here.", 6)
+        self.reply_lines(player, [
+            f"{HEADING}Client commands^7 {VALUE}player.bchat^7 shows the broadcast chat line with a beep, "
+            f"{VALUE}player.clear_chat^7 empties the chat area and {VALUE}player.vote_ui^7 shows or hides the vote prompt.",
+            f"{VALUE}player.client_record^7, {VALUE}client_stop_record^7 and {VALUE}client_screenshot^7 write files on "
+            f"the player's machine. {VALUE}!showcase client shot^7 takes a screenshot on yours.",
+        ])
+
     @act("flow", "Announces pauses, ready-ups, overtime, downloads and late frames as they happen.", "[seconds]")
     def act_flow(self, player, args, channel):
         seconds = self._seconds(args)
@@ -1469,7 +1502,7 @@ class showcase(minqlxtended.Plugin):
             f"{HEADING}{game.type} on {game.map_title or game.map}^7 ({game.factory})",
             f"{VALUE}state^7 {game.state} {VALUE}round^7 {game.round_number} {VALUE}scores^7 {list(game.team_scores)}",
             f"{VALUE}playing^7 {game.players_playing} {VALUE}ready^7 {game.players_ready} {VALUE}paused^7 {game.paused}",
-            f"{VALUE}locked^7 {', '.join(minqlxtended.Game.locked_teams) or 'none'} - a lock is not cleared by a map change, which is why _cleanup unlocks unconditionally.",
+            f"{VALUE}locked^7 {', '.join(game.locked_teams) or 'none'} - a lock is not cleared by a map change, so a plugin that locks has to unlock.",
             f"{WARN}Not performed here:^7 change_map, abort, shuffle, allready. abort is map_restart - a full game module reload rather than a soft reset - and it invalidates every cached Player and every entity number this plugin is holding.",
         ]
 
@@ -1894,9 +1927,3 @@ class showcase(minqlxtended.Plugin):
 
         self._restore_overrides()
         self._disarm_trace()
-
-        try:
-            if minqlxtended.Game.locked_teams:
-                minqlxtended.Game.unlock()
-        except Exception:
-            pass
