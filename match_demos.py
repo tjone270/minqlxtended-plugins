@@ -246,10 +246,7 @@ class match_demos(minqlxtended.Plugin):
         return cap
 
     def _track_multipov(self, late=True):
-        try:
-            status = minqlxtended.demo_status(minqlxtended.MULTIPOV_CLIENT_ID)
-        except ValueError:
-            return None  # sv_maxclients 64
+        status = minqlxtended.demo_status(minqlxtended.MULTIPOV_CLIENT_ID)
         if not status.recording or not status.path:
             return None
 
