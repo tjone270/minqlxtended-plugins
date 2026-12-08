@@ -19,7 +19,7 @@
 
 """Cuts each match out of its players' server-side demos, from the countdown on, with a
 snapshot index in ``index/``. Players who lasted the whole match get the same window. With
-``sv_demoMultiPov 1`` the multi-POV recording (client id -1) is cut with them.
+``sv_demoMultiPov 1`` the multi-POV recording is cut with them.
 
 A capture is deleted once its matches are published. It's kept if anything went wrong, if
 ``record_demo`` started it, or if it was open when the plugin loaded.
@@ -50,9 +50,6 @@ DEMO_EOF = b"\xff" * 8
 
 # What to do with a capture once nothing needs it.
 KEEP, SPENT, SPECTATED, UNCLAIMED = range(4)
-
-# The client id the multi-POV recording has.
-MULTIPOV = -1
 
 # C1, bidi and invisible formatting characters, which demo names drop.
 HIDDEN = frozenset((*range(0x80, 0xA0), 0x061C, *range(0x200B, 0x2010), *range(0x2028, 0x202F),
@@ -154,8 +151,8 @@ class match_demos(minqlxtended.Plugin):
     _qlx_matchDemosKeepCaptures = minqlxtended.setting("qlx_matchDemosKeepCaptures", False)
 
     def __init__(self):
-        if not hasattr(minqlxtended, "flush_demo"):
-            raise RuntimeError("match_demos needs a minqlxtended with flush_demo and demo_cut.")
+        if not hasattr(minqlxtended, "MULTIPOV_CLIENT_ID"):
+            raise RuntimeError("match_demos needs a minqlxtended with the multi-POV recording.")
         super().__init__()
 
         for dispatcher in (MatchDemoStartedDispatcher, MatchDemosFinalizedDispatcher):
@@ -245,20 +242,20 @@ class match_demos(minqlxtended.Plugin):
             if match.live:
                 cap.saw_live = True
             if cap.pov is None and self._playing(player):
-                self._arm(match, player, cap, late)
+                self._arm(match, player, cap, status, late)
         return cap
 
     def _track_multipov(self, late=True):
         try:
-            status = minqlxtended.demo_status(MULTIPOV)
+            status = minqlxtended.demo_status(minqlxtended.MULTIPOV_CLIENT_ID)
         except ValueError:
-            return None  # sv_maxclients 64, or a minqlxtended without the multi-POV recording
+            return None  # sv_maxclients 64
         if not status.recording or not status.path:
             return None
 
         cap = self._captures.get(status.path)
-        if cap is None or cap.slot != MULTIPOV:
-            cap = _Capture(MULTIPOV, status.path)
+        if cap is None or cap.slot != minqlxtended.MULTIPOV_CLIENT_ID:
+            cap = _Capture(minqlxtended.MULTIPOV_CLIENT_ID, status.path)
             self._captures[status.path] = cap
         if status.requested > 0 or not self._records_multipov():
             cap.requested = True
@@ -279,10 +276,10 @@ class match_demos(minqlxtended.Plugin):
             self._track(player, late)
         self._track_multipov(late)
 
-    def _arm(self, match, player, cap, late):
+    def _arm(self, match, player, cap, status, late):
         self._count += 1
         name = f"{match.match_id}_{match.map}_p{player.id}_{sanitise(player.name)}_{cap.seen}_{self._count}.dm_91"
-        pov = _Pov(match, player.id, cap.path, player.connection.netchan.outgoing_sequence,
+        pov = _Pov(match, player.id, cap.path, status.next_seq,
                    self._qlx_matchDemosJoinLead * 1000 if late else 0, player.steam_id,
                    os.path.join(self._demo_dir(), name))
         cap.pov = pov
@@ -295,8 +292,8 @@ class match_demos(minqlxtended.Plugin):
     def _arm_multipov(self, match, cap, status, late):
         self._count += 1
         name = f"{match.match_id}_{match.map}_multipov_{cap.seen}_{self._count}.dm_91"
-        pov = _Pov(match, MULTIPOV, cap.path, status.next_seq, self._qlx_matchDemosJoinLead * 1000 if late else 0,
-                   0, os.path.join(self._demo_dir(), name))
+        pov = _Pov(match, minqlxtended.MULTIPOV_CLIENT_ID, cap.path, status.next_seq,
+                   self._qlx_matchDemosJoinLead * 1000 if late else 0, 0, os.path.join(self._demo_dir(), name))
         cap.pov = pov
         cap.played = True
         match.povs.append(pov)
@@ -385,12 +382,12 @@ class match_demos(minqlxtended.Plugin):
                 self._send_marker(match)
 
     def _disposition(self, cap, whole):
-        records = self._records_multipov() if cap.slot == MULTIPOV else self._records()
+        records = self._records_multipov() if cap.slot == minqlxtended.MULTIPOV_CLIENT_ID else self._records()
         if not whole or self._qlx_matchDemosKeepCaptures or cap.keep or cap.requested or not records:
             return KEEP
         if cap.served:
             return SPENT
-        if cap.saw_live and not cap.played and cap.slot != MULTIPOV:
+        if cap.saw_live and not cap.played and cap.slot != minqlxtended.MULTIPOV_CLIENT_ID:
             return SPECTATED
         return UNCLAIMED
 
@@ -559,7 +556,7 @@ class match_demos(minqlxtended.Plugin):
         del self._captures[cap.path]
 
         # A new gamestate opens the next capture straight away.
-        if self._match is not None and client_id == MULTIPOV:
+        if self._match is not None and client_id == minqlxtended.MULTIPOV_CLIENT_ID:
             self._track_multipov()
         elif self._match is not None:
             try:
