@@ -56,6 +56,7 @@ class queue(minqlxtended.Plugin):
         self.is_endscreen = False
         self._push_pending = []
         self._tags_dirty = False
+        self._placing = set()
 
         self.initialize()
 
@@ -153,10 +154,11 @@ class queue(minqlxtended.Plugin):
             elif red_amount + blue_amount < maxplayers:
                 if len(self._queue) > 1 and not blue_locked and not red_locked:
                     pushed = self._push_to_both()
-                elif self.game.state == minqlxtended.GameState.WARMUP:  # for the case if there is 1 player in queue
-                    if not red_locked and red_amount < int(self.game.teamsize):
+                if not pushed and self.game.state == minqlxtended.GameState.WARMUP:  # for the case if only 1 player can be placed
+                    teamsize = int(self.game.teamsize) or maxplayers
+                    if not red_locked and red_amount < teamsize:
                         pushed = self._push_to_team(1, "red")
-                    elif not blue_locked and blue_amount < int(self.game.teamsize):
+                    elif not blue_locked and blue_amount < teamsize:
                         pushed = self._push_to_team(1, "blue")
         else:
             if free_amount < maxplayers:
@@ -178,6 +180,14 @@ class queue(minqlxtended.Plugin):
             return None
         return player.connection_state
 
+    def _place(self, player, team):
+        """Put a queued player on a team, past this plugin's own team_switch_attempt hook."""
+        self._placing.add(player.steam_id)
+        try:
+            player.put(team)
+        finally:
+            self._placing.discard(player.steam_id)
+
     def _push_to_team(self, amount, team):
         """Move up to `amount` front-of-queue, ACTIVE spectators onto `team`.
 
@@ -195,7 +205,7 @@ class queue(minqlxtended.Plugin):
             state = self._live_state(qplayer)
             if state == minqlxtended.ConnectionState.ACTIVE and qplayer in spectators:
                 self._queue.pop(i)
-                qplayer.put(team)
+                self._place(qplayer, team)
                 placed += 1
                 changed = True
                 spectators = self.teams()['spectator']
@@ -210,26 +220,30 @@ class queue(minqlxtended.Plugin):
         return placed > 0
 
     def _push_to_both(self):
-        """Place the two front-of-queue players onto red and blue at once."""
+        """Place the first two ACTIVE spectators in the queue onto red and blue at once.
+
+        Drops disconnected and zombie entries and keeps still-loading ones in place.
+        """
         if self.is_endscreen or len(self._queue) <= 1:
             return False
         spectators = self.teams()['spectator']
-        first = self._queue[0]
-        first_state = self._live_state(first)
-        if first_state == minqlxtended.ConnectionState.ACTIVE and first in spectators:
-            second = self._queue[1]
-            second_state = self._live_state(second)
-            if second_state == minqlxtended.ConnectionState.ACTIVE and second in spectators:
-                self._queue.pop(0).put("red")
-                self._queue.pop(0).put("blue")
-                for p in self._queue:
-                    self.updTag(p)
-                return True
-            elif second_state not in (minqlxtended.ConnectionState.CONNECTED, minqlxtended.ConnectionState.PRIMED):
-                self.remFromQueue(second)
-        elif first_state not in (minqlxtended.ConnectionState.CONNECTED, minqlxtended.ConnectionState.PRIMED):
-            self.remFromQueue(first)
-        return False
+        ready = []
+        for qplayer in list(self._queue):
+            state = self._live_state(qplayer)
+            if state == minqlxtended.ConnectionState.ACTIVE and qplayer in spectators:
+                ready.append(qplayer)
+                if len(ready) == 2:
+                    break
+            elif state not in (minqlxtended.ConnectionState.CONNECTED, minqlxtended.ConnectionState.PRIMED):
+                self.remFromQueue(qplayer)
+        if len(ready) < 2:
+            return False
+        for qplayer, team in zip(ready, ("red", "blue")):
+            self._queue.remove(qplayer)
+            self._place(qplayer, team)
+        for p in self._queue:
+            self.updTag(p)
+        return True
 
     def remAFK(self, player, update=True):
         """Safely removes players from afk list"""
@@ -378,6 +392,9 @@ class queue(minqlxtended.Plugin):
 
     @minqlxtended.hook("team_switch_attempt")
     def handle_team_switch_attempt(self, player, old_team, new_team, target):
+        if player.steam_id in self._placing:
+            return
+
         game = self.game
         if _known_gametype(game) is None:
             return

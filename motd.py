@@ -45,6 +45,11 @@ class motd(minqlxtended.Plugin):
         a similar plugin determines the player should be kicked.
         """
         try:
+            player.update()
+        except minqlxtended.NonexistentPlayerError:
+            return
+
+        try:
             motd = self.db[self.motd_key]
         except KeyError:
             return

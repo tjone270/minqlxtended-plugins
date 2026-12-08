@@ -119,7 +119,7 @@ class leaverban(minqlxtended.Plugin):
     @minqlxtended.delay(1)
     def handle_game_start(self):
         teams = self.teams()
-        self.players_start = teams["red"] + teams["blue"]
+        self.players_start = [p for p in teams["red"] + teams["blue"] if not p.is_bot]
 
     @minqlxtended.hook("game_end")
     def handle_game_end(self, aborted):

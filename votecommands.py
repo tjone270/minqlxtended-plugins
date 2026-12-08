@@ -21,11 +21,6 @@
 import minqlxtended
 
 class votecommands(minqlxtended.Plugin):
-    def __init__(self):
-        super().__init__()
-
-        self._qlx_commandPrefix = self.get_cvar("qlx_commandPrefix")
-
     @minqlxtended.hook("client_command")
     def handle_client_command(self, player, command):
         parts = command.lower().split()
@@ -41,9 +36,7 @@ class votecommands(minqlxtended.Plugin):
     @minqlxtended.command(("pass", "veto"), permission=3, priority=minqlxtended.Priority.HIGHEST)
     def cmd_force_vote(self, player, msg, channel):
         """ Forces the current vote. """
-        command = msg[0].lower().removeprefix(self._qlx_commandPrefix)
-
-        self.do_vote(player, command == "pass")
+        self.do_vote(player, msg[0].lower().endswith("pass"))
         return minqlxtended.Return.STOP_ALL
 
     def do_vote(self, player, action):

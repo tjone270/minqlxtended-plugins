@@ -96,7 +96,7 @@ class infectedmm(minqlxtended.Plugin):
         if not self.is_infected_mastermind_gametype:
             return
 
-        if self.is_infected_mastermind_bot(player):
+        if self.is_infected_mastermind_bot(player, is_bot):
             self._infected_mastermind_bot = player
 
     def handle_player_disconnect(self, player, reason):
@@ -203,8 +203,10 @@ class infectedmm(minqlxtended.Plugin):
         self.logger.debug(f"Removing mastermind bot '{self.infected_mastermind_bot.name}' ({self.infected_mastermind_bot.model})")
         self.infected_mastermind_bot.kick(reason)
 
-    def is_infected_mastermind_bot(self, player) -> bool:
-        return (player.is_bot) and (player.name.startswith(INFECTED_MASTERMIND_BOT_NAME)) and (player.model.lower() == INFECTED_MASTERMIND_BOT.lower())
+    def is_infected_mastermind_bot(self, player, is_bot=None) -> bool:
+        if is_bot is None:
+            is_bot = player.is_bot
+        return (is_bot) and (player.name.startswith(INFECTED_MASTERMIND_BOT_NAME)) and (player.model.lower() == INFECTED_MASTERMIND_BOT.lower())
 
     @property
     def is_infected_mastermind_gametype(self):

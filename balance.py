@@ -176,6 +176,16 @@ class balance(minqlxtended.Plugin):
         if not players:
             return
 
+        status = -1
+        try:
+            status = self._fetch_ratings(players)
+        except Exception:
+            self.logger.exception("Failed to fetch ratings.")
+        finally:
+            self.handle_ratings_fetched(request_id, status)
+
+    def _fetch_ratings(self, players):
+        """Fill the ratings cache for `players` and return the status to report."""
         # We don't want to modify the actual dict, so we use a copy.
         players = players.copy()
 
@@ -194,8 +204,7 @@ class balance(minqlxtended.Plugin):
                     del players[steam_id]
 
             if not players:
-                self.handle_ratings_fetched(request_id, requests.codes.ok)
-                return
+                return requests.codes.ok
 
         attempts = 0
         last_status = 0
@@ -294,10 +303,9 @@ class balance(minqlxtended.Plugin):
             break
 
         if attempts == MAX_ATTEMPTS:
-            self.handle_ratings_fetched(request_id, last_status)
-            return
+            return last_status
 
-        self.handle_ratings_fetched(request_id, requests.codes.ok)
+        return requests.codes.ok
 
     @minqlxtended.next_frame
     def handle_ratings_fetched(self, request_id, status_code):
@@ -553,7 +561,8 @@ class balance(minqlxtended.Plugin):
             elif user_initiated:
                 channel.reply(f"SUGGESTION: switch ^6{switch[0][0].clean_name}^7 with ^6{switch[0][1].clean_name}^7. Mentioned players can type !a to agree.")
 
-            if (not self.suggested_pair) or (self.suggested_pair[0] != switch[0][0]) or (self.suggested_pair[1] != switch[0][1]):
+            announced = user_initiated or switch[1] >= minimum_suggestion_action_diff
+            if announced and ((not self.suggested_pair) or (self.suggested_pair[0] != switch[0][0]) or (self.suggested_pair[1] != switch[0][1])):
                 self.suggested_pair = (switch[0][0], switch[0][1])
                 if (switch[1] >= minimum_suggestion_action_diff) and (self.game.state == minqlxtended.GameState.IN_PROGRESS) and (not self.in_countdown):
                     self.suggested_agree = [True, True]
@@ -788,7 +797,8 @@ class balance(minqlxtended.Plugin):
             self.suggested_agree = [False, False]
             return
 
-        if p1.team != minqlxtended.Team.SPECTATOR and p2.team != minqlxtended.Team.SPECTATOR:
+        teams = {minqlxtended.Team.RED, minqlxtended.Team.BLUE}
+        if {p1.team, p2.team} == teams:
             p1stats, p1score = p1.stats, p1.score
             p2stats, p2score = p2.stats, p2.score
             self.game.switch(p1, p2)

@@ -40,6 +40,7 @@ Once set, change maps, and you'll see the map loading screen is changed.
 """
 
 import minqlxtended
+import time
 
 CS_MESSAGE = 3
 CS_AUTHOR = 678
@@ -61,7 +62,7 @@ class branding(minqlxtended.Plugin):
     def __init__(self):
         super().__init__()
 
-        self.connected_players = set()
+        self.connected_players = {}
 
     @minqlxtended.hook("new_game")
     def handle_map(self):
@@ -117,8 +118,12 @@ class branding(minqlxtended.Plugin):
 
     @minqlxtended.hook("player_connect")
     def handle_player_connect(self, player, is_bot):
-        if (self._qlx_connectMessage) and (player.steam_id not in self.connected_players):
-            self.connected_players.add(player.steam_id)
+        if not self._qlx_connectMessage:
+            return
+        now = time.time()
+        self.connected_players = {sid: seen for sid, seen in self.connected_players.items() if now - seen < 120}
+        if player.steam_id not in self.connected_players:
+            self.connected_players[player.steam_id] = now
             return f"{self._qlx_connectMessage}\n^7This server is running ^4branding.py^7. ^2http://github.com/tjone270/Quake-Live^7.\n"
 
     @minqlxtended.hook("player_loaded")
@@ -126,11 +131,11 @@ class branding(minqlxtended.Plugin):
         if self._qlx_loadedMessage:
             player.center_print(self._qlx_loadedMessage)
 
-        self.connected_players.discard(player.steam_id)
+        self.connected_players.pop(player.steam_id, None)
 
     @minqlxtended.hook("player_disconnect")
     def handle_player_disconnect(self, player, reason):
-        self.connected_players.discard(player.steam_id)
+        self.connected_players.pop(player.steam_id, None)
 
     @minqlxtended.hook("game_countdown")
     def handle_game_countdown(self):

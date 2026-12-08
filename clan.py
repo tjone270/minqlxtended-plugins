@@ -115,9 +115,9 @@ class clan(minqlxtended.Plugin):
         if entry is None:
             return
         if entry["no_clantag"]:
-            return # Player is not allowed to use clan tags.
-
-        tag = self._compose(client_id, entry)
+            tag = "" # Player is not allowed to use clan tags.
+        else:
+            tag = self._compose(client_id, entry)
 
         variables = minqlxtended.parse_infostring(value)
         if variables.get("cn", "") == tag and variables.get("xcn", "") == tag:

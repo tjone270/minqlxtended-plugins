@@ -146,27 +146,32 @@ class silence(minqlxtended.Plugin):
         scale = r.group("scale").rstrip("s")
         td = None
 
-        if scale == "second":
-            td = datetime.timedelta(seconds=number)
-        elif scale == "minute":
-            td = datetime.timedelta(minutes=number)
-        elif scale == "hour":
-            td = datetime.timedelta(hours=number)
-        elif scale == "day":
-            td = datetime.timedelta(days=number)
-        elif scale == "week":
-            td = datetime.timedelta(weeks=number)
-        elif scale == "month":
-            td = datetime.timedelta(days=number * 30)
-        elif scale == "year":
-            td = datetime.timedelta(weeks=number * 52)
+        try:
+            if scale == "second":
+                td = datetime.timedelta(seconds=number)
+            elif scale == "minute":
+                td = datetime.timedelta(minutes=number)
+            elif scale == "hour":
+                td = datetime.timedelta(hours=number)
+            elif scale == "day":
+                td = datetime.timedelta(days=number)
+            elif scale == "week":
+                td = datetime.timedelta(weeks=number)
+            elif scale == "month":
+                td = datetime.timedelta(days=number * 30)
+            elif scale == "year":
+                td = datetime.timedelta(weeks=number * 52)
 
-        if td is None:
-            return minqlxtended.Return.USAGE
+            if td is None:
+                return minqlxtended.Return.USAGE
+
+            score = time.time() + td.total_seconds()
+            expires = datetime.datetime.fromtimestamp(score).strftime(TIME_FORMAT)
+        except (OverflowError, OSError, ValueError):
+            channel.reply("That silence length is too long.")
+            return
 
         now = datetime.datetime.now().strftime(TIME_FORMAT)
-        score = time.time() + td.total_seconds()
-        expires = datetime.datetime.fromtimestamp(score).strftime(TIME_FORMAT)
         base_key = f"{PLAYER_KEY.format(ident)}:silences"
         silence_id = self.db.zcard(base_key)
         db = self.db.pipeline()
@@ -181,7 +186,9 @@ class silence(minqlxtended.Plugin):
         db.execute()
 
         if target_player:
-            self.silenced[ident] = (expires, score, reason)
+            current = self.silenced.get(ident)
+            if current is None or current[1] < score:
+                self.silenced[ident] = (expires, score, reason)
             try:
                 target_player.mute()
             except ValueError:

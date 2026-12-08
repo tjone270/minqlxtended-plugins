@@ -45,7 +45,10 @@ class modelfix(minqlxtended.Plugin):
         self.delay(RESEND_DELAY, self.resend, player.id, player.steam_id)
 
     def resend(self, client_id, steam_id):
-        player = self.player(client_id)
+        try:
+            player = self.player(client_id)
+        except minqlxtended.NonexistentPlayerError:
+            return
         if player is None or player.steam_id != steam_id or player.team == minqlxtended.Team.SPECTATOR:
             return
         index = minqlxtended.CS_PLAYERS + client_id

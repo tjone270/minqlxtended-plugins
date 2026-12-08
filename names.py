@@ -83,6 +83,7 @@ class names(minqlxtended.Plugin):
             else:
                 del self.db[name_key]
                 self.registered_names[player.steam_id] = None
+                self._assign_name(player, self.steam_names.get(player.steam_id, player.clean_name))
                 player.tell("Your registered name has been removed.")
                 return minqlxtended.Return.STOP_ALL
 

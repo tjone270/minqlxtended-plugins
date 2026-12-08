@@ -114,7 +114,7 @@ class anomalies(minqlxtended.Plugin):
 
     @minqlxtended.hook("player_disconnect")
     def handle_player_disconnect(self, player, reason):
-        self._pickups.pop(player.steam_id, None)
+        self.release_pickup_prediction(player, player.steam_id)
 
     def release_pickup_prediction(self, player, steam_id):
         state = self._pickups.pop(steam_id, None)

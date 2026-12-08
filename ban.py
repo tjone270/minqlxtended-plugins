@@ -85,11 +85,14 @@ class ban(minqlxtended.Plugin):
             channel.reply("The ban length must be greater than zero.")
             return
 
-        td = _SCALES[r.group("scale").rstrip("s")](number)
-
         now = datetime.datetime.now()
-        score = time.time() + td.total_seconds()
-        expires = datetime.datetime.fromtimestamp(score).strftime(TIME_FORMAT)
+        try:
+            td = _SCALES[r.group("scale").rstrip("s")](number)
+            score = time.time() + td.total_seconds()
+            expires = datetime.datetime.fromtimestamp(score).strftime(TIME_FORMAT)
+        except (OverflowError, OSError, ValueError):
+            channel.reply("That ban length is too long.")
+            return
         base_key = f"{PLAYER_KEY.format(ident)}:bans"
         ban_id = self.db.zcard(base_key)
         db = self.db.pipeline()

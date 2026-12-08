@@ -46,14 +46,16 @@ class untracked(minqlxtended.Plugin):
     def handle_new_game(self):
         self._cache_variables()
 
+    @minqlxtended.hook("map")
+    def handle_map(self, mapname, factory):
+        self.untracked_players.clear()
+
     @minqlxtended.hook("player_disconnect")
     def handle_player_disconnect(self, player, reason):
         self.tracked_players.discard(player.steam_id)
 
     def _cache_variables(self):
         """ Snapshots cross-plugin and game state for the worker thread. """
-        self.untracked_players.clear()
-
         balance = self.plugin("balance")
         self._balance_loaded = balance is not None
 

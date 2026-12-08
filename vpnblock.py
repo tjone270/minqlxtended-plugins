@@ -126,22 +126,8 @@ class vpnblock(minqlxtended.Plugin):
         if len(msg) < 2:
             return minqlxtended.Return.USAGE
 
-        try:
-            client_id = int(msg[1])
-        except ValueError:
-            player.tell("Invalid client ID.")
-            return minqlxtended.Return.STOP_ALL
-
-        if not 0 <= client_id < minqlxtended.MAX_CLIENTS:
-            player.tell("Invalid client ID.")
-            return minqlxtended.Return.STOP_ALL
-
-        try:
-            target_player = self.player(client_id)
-        except minqlxtended.NonexistentPlayerError:
-            target_player = None
+        target_player = self.resolve_player(msg[1], player, "Invalid client ID.")
         if target_player is None:
-            player.tell("Invalid client ID.")
             return minqlxtended.Return.STOP_ALL
 
         if self._matching_range(target_player.ip) is not None:
