@@ -10,6 +10,11 @@ This repository contains original plugins from the [minqlx-plugins](https://gith
 This is a list of plugins and their CVARs. Set the CVARs by passing them as a command line argument or using `server.cfg`
 like you would with any other QLDS CVAR.
 
+- **afk**: Moves a player who has lagged out to the spectators, and tells the server when the game moves an idle one (`g_inactivity`).
+  - `qlx_afkLagSeconds`: How long a player on a team can sit at 999 ping before they are moved. `0` turns it off.
+    - Default: `30`
+  - `qlx_afkAnnounce`: Whether to tell the server when someone is moved.
+    - Default: `1`
 - **aliases**: Adds `!alias <id>` to look up the other names a player has used, matched on the IP addresses recorded against their Steam ID. Also adds `!clearaliases` (owner only) to wipe every stored alias.
   - `qlx_aliasLimitOutputLines`: The maximum number of alias lines to print before the remainder of the output is truncated.
     - Default: `15`
@@ -20,6 +25,11 @@ like you would with any other QLDS CVAR.
     - Default: `7`
   - `qlx_inputAnomalyRecord`: Records the player's demo with every command and its results once an anomaly is logged.
     - Default: `1`
+- **autoready**: Starts the match once warmup has gone on long enough with players on both sides, with a warning 30 seconds before. In Duel the game has this built in: see `g_warmupReadyDelay` and `g_warmupReadyDelayAction`.
+  - `qlx_autoReadySeconds`: How long warmup may last once there are enough players. `0` turns it off.
+    - Default: `0`
+  - `qlx_autoReadyMinPlayers`: How many players have to be in the game before the clock starts.
+    - Default: `2`
 - **balance**: Adds commands and CVARs to help balance teams in team games using ratings provided by third-party services (like [QLStats](https://qlstats.net)).
   - `qlx_balanceAuto`: A boolean determining whether or not we should automatically try to balance teams if a shuffle vote passes.
     - Default: `1`
@@ -90,6 +100,9 @@ like you would with any other QLDS CVAR.
     - Default: `8` (if teams are full and teamsize is above 8, players will not be visible on the scoreboard)
   - `qlx_enforceMappool`: A boolean determining whether or not map votes are restricted to the maps and factories in the server's map pool file (`sv_mappoolfile`).
     - Default: `0`
+  - `qlx_kickRejoinDelay`: The number of seconds a kicked player has to wait before rejoining. Covers `!kick`, the console's `kick` and a passed kick vote. `0` lets them straight back in.
+    - Default: `30`
+  - `!net` tells a player what the server measures of their connection: commands and packets a second, ping, how far their commands run behind the server's clock, and how often the server has had to wait for them.
 - **fun**: Plays voice-over and taunt sounds in response to certain chat phrases (e.g. `gl hf`, `haha yeah`, `impressive`). Also adds `!cookies`. Respects the per-player sound toggle from **essentials**.
   - `qlx_funSoundDelay`: The minimum number of seconds between fun sounds, to prevent spam.
     - Default: `3`
@@ -128,6 +141,13 @@ like you would with any other QLDS CVAR.
     - Default: `10`
   - `qlx_chatlogsSize`: The maximum size of a log in bytes before it starts with a new one.
     - Default: `3000000` (3 MB)
+- **mapmonitor**: Returns the server to a default map once it has been empty for a while.
+  - `qlx_defaultMap`: The map to return to. Leave it empty to turn the plugin off.
+    - Default: (empty)
+  - `qlx_defaultMapFactory`: The factory to load it with. Empty keeps the current one.
+    - Default: (empty)
+  - `qlx_defaultMapDelay`: Seconds the server has to stay empty first.
+    - Default: `60`
 - **maptools**: Adds `!mapinfo [map]` to show a map's gametypes and title, `!factories [map]` to list the factories it declares, and `!spawnvis` (permission level 5) to drop a temporary marker on every spawn point. No CVARs.
 - **match_demos**: Gives every player a demo of each match from the countdown on, cut from their server-side demo, with a snapshot index in `index/`. Needs `sv_demoRecord 1` and a minqlxtended with `flush_demo`. Raw captures are deleted once their matches are published, and kept if anything went wrong, if `record_demo` started them, or if they were open when the plugin loaded. Quitting mid-cut or unloading mid-match loses that match, but its captures stay. Plugins that hook `match_demo_started` or `match_demos_finalized` must load after **match_demos**.
   - `qlx_matchDemosJoinLead`: How many seconds before a mid-match join that player's demo starts.
@@ -175,6 +195,13 @@ like you would with any other QLDS CVAR.
   - `qlx_untrackedPlayerAction`: What to do with untrackable players. `0` = do nothing (only announce), `1` = prevent them from joining a team, `2` = block their connection entirely.
     - Default: `0`
 - **votecommands**: Adds `/pass` and `/veto` client commands (and `!pass`/`!veto`) so moderators (permission level 3) can force the current vote to pass or fail.
+- **votelimiter**: Stops kick votes against trusted players and limits how many votes one player can call on a map.
+  - `qlx_voteProtectPermission`: Players at this permission level or above can't be vote-kicked. `0` turns it off.
+    - Default: `3`
+  - `qlx_voteLimit`: Votes a player may call per map. `0` is no limit.
+    - Default: `0`
+  - `qlx_voteLimitExemptPermission`: Players at this permission level or above have no limit.
+    - Default: `3`
 - **votestats**: Shows who voted yes or no on the current vote and announces the final tally. Adds `!votes` to turn the per-vote messages on or off for the calling player.
   - `qlx_privatiseVotes`: A boolean determining whether individual "x voted y" messages are hidden (i.e. votes are private again).
     - Default: `0`
