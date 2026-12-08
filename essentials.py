@@ -37,6 +37,7 @@ class essentials(minqlxtended.Plugin):
     _qlx_teamsizeMinimum = minqlxtended.setting("qlx_teamsizeMinimum", 1)
     _qlx_teamsizeMaximum = minqlxtended.setting("qlx_teamsizeMaximum", 8)
     _qlx_enforceMappool = minqlxtended.setting("qlx_enforceMappool", False)
+    _qlx_kickRejoinDelay = minqlxtended.setting("qlx_kickRejoinDelay", 30, minimum=0, maximum=86400)
 
     def __init__(self):
         super().__init__()
@@ -49,6 +50,7 @@ class essentials(minqlxtended.Plugin):
         self.recent_cmds = deque(maxlen=11)
         # A short history of recently disconnected players.
         self.recent_dcs = deque(maxlen=10)
+        self.kicked = {}
 
         # Map voting stuff. fs_homepath takes precedence.
         self.mappool = None
@@ -62,12 +64,19 @@ class essentials(minqlxtended.Plugin):
 
     @minqlxtended.hook("player_connect")
     def handle_player_connect(self, player, is_bot):
+        wait = self.kicked.get(player.steam_id, 0) - time.time()
+        if wait > 0:
+            return f"You were kicked. You can rejoin in {int(wait) + 1} seconds."
+        self.kicked.pop(player.steam_id, None)
+
         clean_name = player.clean_name
         self.run_in_thread(self.update_player, player.steam_id, player.name, player.ip,
                            then=lambda is_new: self.welcome_new_player(clean_name, is_new and not is_bot))
 
     @minqlxtended.hook("player_disconnect")
     def handle_player_disconnect(self, player, reason):
+        if reason == "was kicked":
+            self.note_kick(player)
         self.recent_dcs.appendleft((player, time.time()))
         self.run_in_thread(self.update_seen_player, player.steam_id)
 
@@ -297,10 +306,17 @@ class essentials(minqlxtended.Plugin):
         if target_player is None:
             return
 
+        self.note_kick(target_player)
         if len(msg) > 2:
             target_player.kick(" ".join(msg[2:]))
         else:
             target_player.kick()
+
+    def note_kick(self, player):
+        now = time.time()
+        self.kicked = {steam_id: until for steam_id, until in self.kicked.items() if until > now}
+        if self._qlx_kickRejoinDelay > 0 and not player.is_bot:
+            self.kicked[player.steam_id] = now + self._qlx_kickRejoinDelay
 
     @minqlxtended.command(("kickban", "tempban"), permission=2, usage="<id>")
     def cmd_kickban(self, player, msg, channel):
@@ -623,6 +639,8 @@ class essentials(minqlxtended.Plugin):
             except ValueError:
                 channel.reply("Unintelligible time zone offset.")
                 return
+            if not -24 < tz_offset < 24:
+                return minqlxtended.Return.USAGE
         tz = datetime.timezone(offset=datetime.timedelta(hours=tz_offset))
         now = datetime.datetime.now(tz)
         if tz_offset > 0:
@@ -631,6 +649,21 @@ class essentials(minqlxtended.Plugin):
             channel.reply(f"The current time is: ^6{now.strftime(TIME_FORMAT)} UTC{tz_offset}")
         else:
             channel.reply(f"The current time is: ^6{now.strftime(TIME_FORMAT)} UTC")
+
+    @minqlxtended.command("net")
+    def cmd_net(self, player, msg, channel):
+        """Shows what the server measures of your connection: frame rate, packets, ping and stalls."""
+        stats = player.input_stats
+        player.tell(f"The server runs at ^6{self.get_cvar('sv_fps', int)}^7 frames a second. You send ^6{stats.rate}^7 "
+                    f"commands a second in ^6{stats.packet_rate}^7 packets, with a ping of ^6{player.ping}^7.")
+        player.tell(f"Your commands are ^6{-stats.lead}^7 ms behind the server's clock. The server has waited 250 ms "
+                    f"or more for you ^6{stats.stalls}^7 time(s), ^6{stats.stall_longest}^7 ms at the longest, and has "
+                    f"run up to ^6{stats.burst_peak}^7 of your commands in one frame.")
+        nudge = stats.lead + player.ping
+        if abs(nudge) >= 15 and player.ping < 999:
+            player.tell(f"That is ^6{abs(nudge)}^7 ms {'ahead of' if nudge > 0 else 'behind'} where your ping puts it, "
+                        f"which is what cl_timeNudge near ^6{-nudge}^7 looks like.")
+        return minqlxtended.Return.STOP_ALL
 
     @minqlxtended.command(("teamsize", "ts"), permission=2, usage="<size>")
     def cmd_teamsize(self, player, msg, channel):
